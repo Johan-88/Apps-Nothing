@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">PerfilLibre</string>
-    <string name="tile_name">Perfil oculto</string>
+    <string name="app_name">Modo Verde</string>
+    <string name="tile_name">Modo Verde</string>
+    <string name="alert_title">Modo Verde</string>
+    <string name="alert_text">Ahorro de energía activado</string>
     <string-array name="scope">
         <item>android</item>
         <item>system</item>

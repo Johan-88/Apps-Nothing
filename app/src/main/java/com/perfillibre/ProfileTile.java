@@ -5,13 +5,13 @@ import android.content.Intent;
 import android.service.quicksettings.Tile;
 import android.service.quicksettings.TileService;
 
-/** Mosaico: encendido = el perfil se ve. */
+/** Mosaico: encendido = perfil oculto. */
 public class ProfileTile extends TileService {
     @Override
     public void onStartListening() {
         Tile tile = getQsTile();
         if (tile == null) return;
-        tile.setState(Flag.read(this) ? Tile.STATE_INACTIVE : Tile.STATE_ACTIVE);
+        tile.setState(Flag.read(this) ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
         tile.updateTile();
     }
 

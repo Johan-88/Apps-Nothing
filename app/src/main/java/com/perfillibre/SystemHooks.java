@@ -1,11 +1,15 @@
 package com.perfillibre;
 
+import android.app.Notification;
 import android.content.BroadcastReceiver;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Process;
+import android.os.UserHandle;
 import android.provider.Settings;
 import android.service.notification.StatusBarNotification;
 
@@ -18,6 +22,8 @@ import de.robv.android.xposed.XposedHelpers;
 /** system_server: órdenes de ocultar/mostrar, silencio y recientes. */
 final class SystemHooks {
     private static boolean registered;
+    private static Context system;
+    private static final Handler HANDLER = new Handler(Looper.getMainLooper());
 
     private SystemHooks() {}
 
@@ -43,7 +49,17 @@ final class SystemHooks {
                         StatusBarNotification sbn = (StatusBarNotification)
                                 XposedHelpers.callMethod(param.args[0], "getSbn");
                         // UserHandle.hashCode() es el id de usuario
-                        if (Flag.hides(sbn.getUser().hashCode())) param.setResult(0);
+                        if (!Flag.hides(sbn.getUser().hashCode())) return;
+                        param.setResult(0);
+                        int skip = Notification.FLAG_ONGOING_EVENT
+                                | Notification.FLAG_FOREGROUND_SERVICE
+                                | Notification.FLAG_GROUP_SUMMARY;
+                        // Solo avisos normales (importancia 3 o más), no servicios ni resúmenes
+                        if ((sbn.getNotification().flags & skip) == 0 && (int)
+                                XposedHelpers.callMethod(param.args[0], "getImportance") >= 3) {
+                            HANDLER.post(() -> Hook.safe("aviso",
+                                    () -> tellApp(new Intent(StateReceiver.ACTION_ALERT))));
+                        }
                     }
                 }));
 
@@ -60,22 +76,22 @@ final class SystemHooks {
     }
 
     private static void register(Context context) {
+        system = context;
         Flag.watch(context, null);
-        Handler handler = new Handler(Looper.getMainLooper());
 
         context.registerReceiver(new BroadcastReceiver() {
             @Override
             public void onReceive(Context c, Intent intent) {
                 set(context, Flag.ACTION_HIDE.equals(intent.getAction()));
             }
-        }, filter(Flag.ACTION_HIDE, Flag.ACTION_SHOW), Flag.PERMISSION, handler, Context.RECEIVER_EXPORTED);
+        }, filter(Flag.ACTION_HIDE, Flag.ACTION_SHOW), Flag.PERMISSION, HANDLER, Context.RECEIVER_EXPORTED);
 
         context.registerReceiver(new BroadcastReceiver() {
             @Override
             public void onReceive(Context c, Intent intent) {
                 set(context, true);
             }
-        }, new IntentFilter(Intent.ACTION_SCREEN_OFF), null, handler, Context.RECEIVER_NOT_EXPORTED);
+        }, new IntentFilter(Intent.ACTION_SCREEN_OFF), null, HANDLER, Context.RECEIVER_NOT_EXPORTED);
     }
 
     private static IntentFilter filter(String... actions) {
@@ -86,5 +102,15 @@ final class SystemHooks {
 
     private static void set(Context context, boolean hidden) {
         Settings.Global.putInt(context.getContentResolver(), Flag.KEY, hidden ? 1 : 0);
+        Hook.safe("estado app", () -> tellApp(new Intent(StateReceiver.ACTION_STATE)
+                .putExtra(StateReceiver.EXTRA_HIDDEN, hidden)));
+    }
+
+    /** Envía una orden a la app, en el usuario principal. */
+    private static void tellApp(Intent intent) {
+        if (system == null) return;
+        intent.setComponent(new ComponentName("com.perfillibre", "com.perfillibre.StateReceiver"))
+                .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES | Intent.FLAG_RECEIVER_FOREGROUND);
+        system.sendBroadcastAsUser(intent, UserHandle.getUserHandleForUid(Process.myUid()));
     }
 }
