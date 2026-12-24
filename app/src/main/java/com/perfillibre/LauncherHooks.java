@@ -3,11 +3,16 @@ package com.perfillibre;
 import android.app.Application;
 import android.app.Instrumentation;
 import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.UserHandle;
 import android.view.View;
+import android.view.ViewGroup;
 
 import java.lang.reflect.Array;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
@@ -25,6 +30,8 @@ final class LauncherHooks {
     private static final Map<Object, Object[]> STORES = new WeakHashMap<>();
     private static final Set<View> ICONS = Collections.newSetFromMap(new WeakHashMap<>());
     private static final Set<Object> RECENTS = Collections.newSetFromMap(new WeakHashMap<>());
+    private static final Set<View> FOLDERS = Collections.newSetFromMap(new WeakHashMap<>());
+    private static final Set<View> CONTAINERS = Collections.newSetFromMap(new WeakHashMap<>());
     private static boolean watching;
 
     private LauncherHooks() {}
@@ -74,6 +81,48 @@ final class LauncherHooks {
             XposedBridge.hookAllMethods(View.class, "performLongClick", block);
         });
 
+        // Escritorio, dock y carpetas abiertas: no se pinta el hueco (icono o widget)
+        Hook.safe("escritorio", () -> {
+            Class<?> container = XposedHelpers.findClass("com.android.launcher3.ShortcutAndWidgetContainer", cl);
+            XposedBridge.hookAllMethods(ViewGroup.class, "drawChild", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (!container.isInstance(param.thisObject)) return;
+                    CONTAINERS.add((View) param.thisObject);
+                    if (isHidden(((View) param.args[1]).getTag())) param.setResult(false);
+                }
+            });
+        });
+
+        Hook.safe("widgets", () -> {
+            Class<?> widget = XposedHelpers.findClass("com.android.launcher3.widget.LauncherAppWidgetHostView", cl);
+            XposedBridge.hookAllMethods(ViewGroup.class, "dispatchTouchEvent", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (widget.isInstance(param.thisObject) && isHidden(((View) param.thisObject).getTag())) {
+                        param.setResult(false);
+                    }
+                }
+            });
+        });
+
+        // Miniaturas de las carpetas cerradas
+        Hook.safe("carpetas", () -> XposedBridge.hookAllMethods(
+                XposedHelpers.findClass("com.android.launcher3.folder.FolderIcon", cl),
+                "getPreviewItemsOnPage", new XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam param) {
+                        FOLDERS.add((View) param.thisObject);
+                        List<?> items = (List<?>) param.getResult();
+                        if (!Flag.hidden() || items == null) return;
+                        List<Object> kept = new ArrayList<>();
+                        for (Object item : items) {
+                            if (!isHidden(item)) kept.add(item);
+                        }
+                        param.setResult(kept);
+                    }
+                }));
+
         Hook.safe("recientes", () -> XposedBridge.hookAllConstructors(
                 XposedHelpers.findClass("com.android.quickstep.RecentTasksList", cl), new XC_MethodHook() {
                     @Override
@@ -87,9 +136,41 @@ final class LauncherHooks {
         if (itemInfo == null || !Flag.hidden()) return false;
         try {
             Object user = XposedHelpers.getObjectField(itemInfo, "user");
-            return user instanceof UserHandle && Flag.hides(user.hashCode());
+            if (user instanceof UserHandle && Flag.hides(user.hashCode())) return true;
+            return Flag.hides(insularTarget(itemInfo));
         } catch (Throwable t) {
             return false;
+        }
+    }
+
+    /**
+     * Los accesos directos que crea Insular pertenecen al perfil personal; el perfil
+     * de destino va en el id ("launch:paquete@10") o en la dirección ("app://10@paquete").
+     * Devuelve 0 si no es uno de ellos.
+     */
+    private static int insularTarget(Object itemInfo) {
+        Object value = XposedHelpers.callMethod(itemInfo, "getIntent");
+        if (!(value instanceof Intent)) return 0;
+        Intent intent = (Intent) value;
+        String id = intent.getStringExtra("shortcut_id");
+        String owner = intent.getPackage();
+        if (id != null && owner != null && owner.startsWith("com.oasisfeng.") && id.startsWith("launch:")) {
+            int at = id.lastIndexOf('@');
+            return at < 0 ? 0 : number(id.substring(at + 1));
+        }
+        String action = intent.getAction();
+        Uri data = intent.getData();
+        if (action != null && action.startsWith("com.oasisfeng.island.action.") && data != null) {
+            return number(data.getUserInfo());
+        }
+        return 0;
+    }
+
+    private static int number(String text) {
+        try {
+            return Integer.parseInt(text);
+        } catch (NumberFormatException e) {
+            return 0;
         }
     }
 
@@ -115,6 +196,11 @@ final class LauncherHooks {
                     entry.getKey(), "setApps", entry.getValue().clone()));
         }
         for (View icon : ICONS.toArray(new View[0])) icon.invalidate();
+        for (View folder : FOLDERS.toArray(new View[0])) {
+            Hook.safe("refrescar carpeta", () -> XposedHelpers.callMethod(folder, "updatePreviewItems", false));
+            folder.invalidate();
+        }
+        for (View container : CONTAINERS.toArray(new View[0])) container.invalidate();
         for (Object recents : RECENTS.toArray()) {
             Hook.safe("refrescar recientes", () -> XposedHelpers.callMethod(recents, "onRecentTasksChanged"));
         }
