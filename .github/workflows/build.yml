@@ -1,0 +1,32 @@
+name: Compilar APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.10.2
+      # La firma se genera una vez y se guarda en la caché (no queda en el repo)
+      - uses: actions/cache@v4
+        with:
+          path: ~/firma
+          key: firma-v1
+      - name: Firma
+        run: |
+          mkdir -p ~/firma
+          test -f ~/firma/firma.jks || keytool -genkeypair -keystore ~/firma/firma.jks -storepass perfillibre -keypass perfillibre -alias perfillibre -keyalg RSA -keysize 2048 -validity 10000 -dname CN=PerfilLibre
+      - name: Compilar
+        run: KEYSTORE_FILE="$HOME/firma/firma.jks" KEYSTORE_PASS=perfillibre gradle :app:assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PerfilLibre
+          path: app/build/outputs/apk/release/*.apk
