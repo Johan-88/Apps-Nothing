@@ -49,7 +49,18 @@ final class SystemHooks {
                         StatusBarNotification sbn = (StatusBarNotification)
                                 XposedHelpers.callMethod(param.args[0], "getSbn");
                         // UserHandle.hashCode() es el id de usuario
-                        if (!Flag.hides(sbn.getUser().hashCode())) return;
+                        int user = sbn.getUser().hashCode();
+                        if (user < 10) return;
+                        // Se lee el estado en el momento, no la copia en memoria
+                        boolean hidden = system != null ? Flag.read(system) : Flag.hidden();
+                        XposedBridge.log("PerfilLibre aviso: " + sbn.getPackageName()
+                                + " usuario=" + user + " oculto=" + hidden
+                                + " copia=" + Flag.hidden()
+                                + " categoria=" + sbn.getNotification().category
+                                + " flags=" + sbn.getNotification().flags
+                                + " importancia="
+                                + XposedHelpers.callMethod(param.args[0], "getImportance"));
+                        if (!hidden) return;
                         param.setResult(0);
                         int skip = Notification.FLAG_ONGOING_EVENT
                                 | Notification.FLAG_FOREGROUND_SERVICE
@@ -64,6 +75,7 @@ final class SystemHooks {
                         }
                         if ((sbn.getNotification().flags & skip) == 0 && (talk || (int)
                                 XposedHelpers.callMethod(param.args[0], "getImportance") >= 3)) {
+                            XposedBridge.log("PerfilLibre aviso: llamando a Modo Verde");
                             HANDLER.post(() -> Hook.safe("aviso",
                                     () -> tellApp(new Intent(StateReceiver.ACTION_ALERT))));
                         }
@@ -84,6 +96,7 @@ final class SystemHooks {
 
     private static void register(Context context) {
         system = context;
+        XposedBridge.log("PerfilLibre 0.4 cargado en el sistema");
         Flag.watch(context, null);
 
         context.registerReceiver(new BroadcastReceiver() {
