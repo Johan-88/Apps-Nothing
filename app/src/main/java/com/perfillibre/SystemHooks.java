@@ -54,9 +54,16 @@ final class SystemHooks {
                         int skip = Notification.FLAG_ONGOING_EVENT
                                 | Notification.FLAG_FOREGROUND_SERVICE
                                 | Notification.FLAG_GROUP_SUMMARY;
-                        // Solo avisos normales (importancia 3 o más), no servicios ni resúmenes
-                        if ((sbn.getNotification().flags & skip) == 0 && (int)
-                                XposedHelpers.callMethod(param.args[0], "getImportance") >= 3) {
+                        String category = sbn.getNotification().category;
+                        // Mensajes y llamadas aunque sean silenciosos; el resto, importancia 3 o más
+                        boolean talk = Notification.CATEGORY_MESSAGE.equals(category)
+                                || Notification.CATEGORY_CALL.equals(category)
+                                || Notification.CATEGORY_MISSED_CALL.equals(category);
+                        if (Notification.CATEGORY_CALL.equals(category)) {
+                            skip = Notification.FLAG_GROUP_SUMMARY;
+                        }
+                        if ((sbn.getNotification().flags & skip) == 0 && (talk || (int)
+                                XposedHelpers.callMethod(param.args[0], "getImportance") >= 3)) {
                             HANDLER.post(() -> Hook.safe("aviso",
                                     () -> tellApp(new Intent(StateReceiver.ACTION_ALERT))));
                         }
