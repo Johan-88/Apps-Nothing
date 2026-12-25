@@ -2,6 +2,7 @@
 <resources>
     <string name="app_name">Modo Verde</string>
     <string name="tile_name">Modo Verde</string>
+    <string name="icons_shortcut">Iconos y nombres</string>
     <string name="alert_title">Modo Verde</string>
     <string name="alert_text">Ahorro de energía activado</string>
     <string-array name="scope">

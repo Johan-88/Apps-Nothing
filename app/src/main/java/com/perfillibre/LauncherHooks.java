@@ -45,8 +45,11 @@ final class LauncherHooks {
                         watching = true;
                         Context context = (Context) param.args[0];
                         Hook.safe("estado", () -> Flag.watch(context, LauncherHooks::refresh));
+                        Hook.safe("cargar iconos", () -> IconHooks.start(context));
                     }
                 }));
+
+        IconHooks.init(cl);
 
         Hook.safe("cajón", () -> XposedBridge.hookAllMethods(
                 XposedHelpers.findClass("com.android.launcher3.allapps.AllAppsStore", cl),
