@@ -94,8 +94,8 @@ public class IconsActivity extends Activity {
         // Avisa al launcher para que se reinicie con los cambios
         if (changed) {
             changed = false;
-            Hook.safe("avisar launcher",
-                    () -> getContentResolver().notifyChange(OverridesProvider.URI, null));
+            // Aquí no se puede usar Hook: la API de Xposed no existe en la propia app
+            getContentResolver().notifyChange(OverridesProvider.URI, null);
         }
     }
 
